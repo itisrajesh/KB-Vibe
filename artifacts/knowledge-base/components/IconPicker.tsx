@@ -96,7 +96,7 @@ const ICON_GROUPS: { label: string; icons: string[] }[] = [
     icons: [
       "briefcase", "tool", "settings", "sliders",
       "truck", "shopping-bag", "shopping-cart",
-      "calendar", "clock", "timer", "watch",
+      "calendar", "clock", "watch", "bell",
       "coffee", "anchor", "target", "crosshair",
       "scissors", "crop", "printer", "layout", "sidebar",
     ],

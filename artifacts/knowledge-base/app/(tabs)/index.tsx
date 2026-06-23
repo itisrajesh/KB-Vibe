@@ -4,7 +4,6 @@ import { router } from "expo-router";
 import React, { useMemo, useRef, useState } from "react";
 import {
   Animated,
-  FlatList,
   Keyboard,
   Modal,
   Platform,
@@ -18,6 +17,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassView } from "@/components/GlassView";
 import { HamburgerButton } from "@/components/HamburgerButton";
+import { MoveTopicModal } from "@/components/MoveTopicModal";
+import { TopicActionSheet } from "@/components/TopicActionSheet";
 import { TopicRow } from "@/components/TopicRow";
 import { useKB, Topic } from "@/context/KnowledgeBaseContext";
 import { useColors } from "@/hooks/useColors";
@@ -31,35 +32,20 @@ function flattenTopics(
   let results: Array<Topic & { parentPath: string[]; matchType: string }> = [];
   for (const node of nodes) {
     const titleMatch = node.title.toLowerCase().includes(q);
-    const contentMatch = node.blocks.some((b) =>
-      b.content.toLowerCase().includes(q)
-    );
+    const contentMatch = node.blocks.some((b) => b.content.toLowerCase().includes(q));
     if (titleMatch || contentMatch) {
       results.push({ ...node, parentPath, matchType: titleMatch ? "title" : "content" });
     }
-    results = results.concat(
-      flattenTopics(node.children, query, [...parentPath, node.title])
-    );
+    results = results.concat(flattenTopics(node.children, query, [...parentPath, node.title]));
   }
   return results;
 }
 
 function ConfirmModal({
-  visible,
-  title,
-  message,
-  confirmLabel,
-  danger,
-  onConfirm,
-  onCancel,
+  visible, title, message, confirmLabel, danger, onConfirm, onCancel,
 }: {
-  visible: boolean;
-  title: string;
-  message: string;
-  confirmLabel: string;
-  danger?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
+  visible: boolean; title: string; message: string; confirmLabel: string;
+  danger?: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   const colors = useColors();
   return (
@@ -72,10 +58,7 @@ function ConfirmModal({
           <Text style={[styles.modalTitle, { color: colors.text }]}>{title}</Text>
           <Text style={[styles.modalMessage, { color: colors.mutedForeground }]}>{message}</Text>
           <View style={styles.modalButtons}>
-            <TouchableOpacity
-              style={[styles.modalBtn, { backgroundColor: colors.secondary }]}
-              onPress={onCancel}
-            >
+            <TouchableOpacity style={[styles.modalBtn, { backgroundColor: colors.secondary }]} onPress={onCancel}>
               <Text style={[styles.modalBtnText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -98,19 +81,17 @@ export default function TopicsScreen() {
 
   const [viewPath, setViewPath] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchFocused, setSearchFocused] = useState(false);
   const searchRef = useRef<TextInput>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
 
-  // Delete confirm state
+  // Modals
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  // Long-press action modal
   const [actionTarget, setActionTarget] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<string | null>(null);
 
   const currentList = useMemo(() => {
     if (viewPath.length === 0) return topics;
-    const parentId = viewPath[viewPath.length - 1];
-    const parent = findTopic(parentId);
+    const parent = findTopic(viewPath[viewPath.length - 1]);
     return parent?.children ?? [];
   }, [topics, viewPath, findTopic]);
 
@@ -122,9 +103,7 @@ export default function TopicsScreen() {
   const isSearching = searchQuery.trim().length > 0;
 
   const headerOpacity = scrollY.interpolate({
-    inputRange: [0, 40],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
+    inputRange: [0, 40], outputRange: [0, 1], extrapolate: "clamp",
   });
 
   const handleDrillDown = (id: string) => {
@@ -147,7 +126,6 @@ export default function TopicsScreen() {
     const parentId = viewPath.length > 0 ? viewPath[viewPath.length - 1] : undefined;
     const newId = addTopic(parentId);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    // Pass new=1 so edit screen can delete it on cancel
     setTimeout(() => router.push(`/edit/${newId}?new=1`), 80);
   };
 
@@ -170,7 +148,7 @@ export default function TopicsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Delete confirm modal */}
+      {/* Delete confirm */}
       <ConfirmModal
         visible={!!deleteTarget}
         title="Delete Topic"
@@ -181,28 +159,56 @@ export default function TopicsScreen() {
         onCancel={() => setDeleteTarget(null)}
       />
 
-      {/* Long-press action modal */}
+      {/* Long-press action sheet */}
       {actionTopic && (
-        <ConfirmModal
+        <TopicActionSheet
           visible={!!actionTarget}
           title={actionTopic.title}
-          message="What would you like to do?"
-          confirmLabel={actionTopic.completed ? "Mark Incomplete" : "Mark Complete"}
-          onConfirm={() => {
-            toggleTopicComplete(actionTopic.id);
-            setActionTarget(null);
-          }}
-          onCancel={() => setActionTarget(null)}
+          subtitle={actionTopic.blocks[0]?.content?.slice(0, 60) ?? ""}
+          onClose={() => setActionTarget(null)}
+          actions={[
+            {
+              icon: actionTopic.completed ? "circle" : "check-circle",
+              label: actionTopic.completed ? "Mark Incomplete" : "Mark Complete",
+              onPress: () => toggleTopicComplete(actionTopic.id),
+            },
+            {
+              icon: "edit-2",
+              label: "Edit",
+              onPress: () => router.push(`/edit/${actionTopic.id}`),
+            },
+            {
+              icon: "corner-right-down",
+              label: "Move to…",
+              onPress: () => setMoveTarget(actionTopic.id),
+            },
+            {
+              icon: "trash-2",
+              label: "Delete",
+              danger: true,
+              onPress: () => setDeleteTarget(actionTopic.id),
+            },
+          ]}
         />
       )}
 
-      {/* Animated scroll border */}
+      {/* Move modal */}
+      {moveTarget && (
+        <MoveTopicModal
+          visible={!!moveTarget}
+          topicId={moveTarget}
+          topicTitle={findTopic(moveTarget)?.title ?? ""}
+          onClose={() => setMoveTarget(null)}
+        />
+      )}
+
+      {/* Scroll border */}
       <Animated.View
         style={[styles.headerBorderLine, { backgroundColor: colors.border, opacity: headerOpacity }]}
         pointerEvents="none"
       />
 
-      {/* Header area */}
+      {/* Header */}
       <View style={[styles.headerArea, { paddingTop: topPad + 8 }]}>
         <View style={styles.titleRow}>
           <HamburgerButton />
@@ -224,12 +230,7 @@ export default function TopicsScreen() {
           </Text>
         </View>
 
-        {/* Search */}
-        <GlassView
-          style={styles.searchWrap}
-          intensity={60}
-          borderRadius={14}
-        >
+        <GlassView style={styles.searchWrap} intensity={60} borderRadius={14}>
           <Feather name="search" size={16} color={colors.mutedForeground} style={{ marginLeft: 12 }} />
           <TextInput
             ref={searchRef}
@@ -237,8 +238,7 @@ export default function TopicsScreen() {
             onChangeText={setSearchQuery}
             placeholder="Search topics and content..."
             placeholderTextColor={colors.mutedForeground}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
+            onBlur={() => {}}
             style={[styles.searchInput, { color: colors.text }]}
             returnKeyType="search"
           />
@@ -250,7 +250,7 @@ export default function TopicsScreen() {
         </GlassView>
       </View>
 
-      {/* Topic list */}
+      {/* List */}
       <Animated.FlatList
         data={displayList as any[]}
         keyExtractor={(item: any) => item.id}
@@ -279,7 +279,7 @@ export default function TopicsScreen() {
           <View>
             {isSearching && item.parentPath && item.parentPath.length > 0 && (
               <Text style={[styles.parentPath, { color: colors.mutedForeground }]}>
-                {item.parentPath.join(" / ")}
+                {item.parentPath.join(" › ")}
               </Text>
             )}
             <TopicRow
@@ -315,14 +315,7 @@ export default function TopicsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  headerBorderLine: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
-    zIndex: 10,
-    top: 0,
-  },
+  headerBorderLine: { position: "absolute", left: 0, right: 0, height: StyleSheet.hairlineWidth, zIndex: 10, top: 0 },
   headerArea: { paddingHorizontal: 16, paddingBottom: 10, gap: 10 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 42 },
   backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
@@ -334,35 +327,12 @@ const styles = StyleSheet.create({
   emptySubtitle: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", paddingHorizontal: 40 },
   parentPath: { fontSize: 11, fontFamily: "Inter_500Medium", marginHorizontal: 16, marginTop: 8, marginBottom: -2 },
   fab: {
-    position: "absolute",
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 8,
+    position: "absolute", right: 20, width: 56, height: 56, borderRadius: 28,
+    alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 10, elevation: 8,
   },
-  // Modal
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  modalBox: {
-    width: "100%",
-    maxWidth: 360,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 24,
-    gap: 12,
-  },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center", padding: 24 },
+  modalBox: { width: "100%", maxWidth: 360, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, padding: 24, gap: 12 },
   modalTitle: { fontSize: 18, fontFamily: "Inter_700Bold" },
   modalMessage: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 20 },
   modalButtons: { flexDirection: "row", gap: 10, marginTop: 8 },

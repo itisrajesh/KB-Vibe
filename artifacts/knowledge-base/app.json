@@ -18,7 +18,11 @@
       "bundleIdentifier": "com.replit.knowledgebase"
     },
     "android": {
-      "package": "com.replit.knowledgebase"
+      "package": "com.replit.knowledgebase",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#F9FAFB"
+      }
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -31,7 +35,28 @@
         }
       ],
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "KnowledgeBase",
+              "label": "Knowledge Base",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 3,
+              "targetCellHeight": 2,
+              "description": "Show any topic from your Knowledge Base on your home screen",
+              "previewImage": "./assets/images/icon.png",
+              "taskHandlerPath": "widgets/WidgetTaskHandler",
+              "updatePeriodMillis": 0,
+              "resizeMode": "both",
+              "widgetFeatures": ["reconfigurable", "configuration_optional"]
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -43,6 +43,10 @@ interface KBContextValue {
   importTopics: (data: Topic[]) => void;
   exportTopics: () => string;
   reorderTopics: (items: Topic[], parentId?: string) => void;
+  /** Move topicId to be a child of newParentId, or to root if newParentId is null */
+  moveTopic: (topicId: string, newParentId: string | null) => void;
+  /** Get all topics as flat list with depth and parent info, excluding a subtree */
+  getMoveDestinations: (excludeId: string) => Array<{ topic: Topic; depth: number; parentId: string | null }>;
 }
 
 export const KBContext = createContext<KBContextValue | null>(null);
@@ -287,6 +291,51 @@ export function KnowledgeBaseProvider({
     []
   );
 
+  const moveTopic = useCallback((topicId: string, newParentId: string | null) => {
+    setTopics((prev) => {
+      const topic = findNode(prev, topicId);
+      if (!topic) return prev;
+      if (newParentId === topicId) return prev;
+      // Remove from its current location
+      const stripped = deleteFromTree(prev, topicId);
+      // Insert at new location
+      if (newParentId === null) {
+        return [...stripped, topic];
+      }
+      return updateTree(stripped, newParentId, (n) => ({
+        ...n,
+        children: [...n.children, topic],
+      }));
+    });
+  }, []);
+
+  const getMoveDestinations = useCallback(
+    (excludeId: string): Array<{ topic: Topic; depth: number; parentId: string | null }> => {
+      // Collect all descendants of excludeId so we can skip them
+      const excludedNode = findNode(topics, excludeId);
+      const excludedIds = new Set<string>();
+      if (excludedNode) {
+        const collect = (n: Topic) => {
+          excludedIds.add(n.id);
+          n.children.forEach(collect);
+        };
+        collect(excludedNode);
+      }
+
+      const result: Array<{ topic: Topic; depth: number; parentId: string | null }> = [];
+      const walk = (nodes: Topic[], depth: number, parentId: string | null) => {
+        for (const n of nodes) {
+          if (excludedIds.has(n.id)) continue;
+          result.push({ topic: n, depth, parentId });
+          walk(n.children, depth + 1, n.id);
+        }
+      };
+      walk(topics, 0, null);
+      return result;
+    },
+    [topics]
+  );
+
   if (!loaded) return null;
 
   return (
@@ -308,6 +357,8 @@ export function KnowledgeBaseProvider({
         importTopics,
         exportTopics,
         reorderTopics,
+        moveTopic,
+        getMoveDestinations,
       }}
     >
       {children}

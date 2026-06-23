@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HamburgerButton } from "@/components/HamburgerButton";
 import { useKB } from "@/context/KnowledgeBaseContext";
 import { useColors } from "@/hooks/useColors";
 import { THEME_KEYS, ThemeKey } from "@/constants/colors";
@@ -316,9 +317,12 @@ export default function SettingsScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text style={[styles.bigTitle, { color: colors.text }]}>
-            Settings
-          </Text>
+          <View style={styles.headerRow}>
+            <HamburgerButton />
+            <Text style={[styles.bigTitle, { color: colors.text }]}>
+              Settings
+            </Text>
+          </View>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
             {totalTopics} topic{totalTopics !== 1 ? "s" : ""} in your knowledge
             base
@@ -505,7 +509,8 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: { paddingHorizontal: 20, gap: 4 },
-  bigTitle: { fontSize: 28, fontFamily: "Inter_700Bold" },
+  headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  bigTitle: { fontSize: 28, fontFamily: "Inter_700Bold", flex: 1 },
   subtitle: { fontSize: 14, fontFamily: "Inter_400Regular" },
   section: { gap: 8, paddingHorizontal: 16 },
   sectionLabel: {

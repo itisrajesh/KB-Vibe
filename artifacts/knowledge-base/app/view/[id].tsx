@@ -2,11 +2,10 @@ import { Feather } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,14 +18,31 @@ import { TopicRow } from "@/components/TopicRow";
 import { useKB } from "@/context/KnowledgeBaseContext";
 import { useColors } from "@/hooks/useColors";
 
+function formatElapsed(secs: number) {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 export default function ViewTopicScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { findTopic, deleteTopic, toggleTopicComplete, fontSize } = useKB();
+  const { findTopic, toggleTopicComplete, fontSize } = useKB();
 
   const topic = findTopic(id ?? "");
   const scrollY = useRef(new Animated.Value(0)).current;
+
+  // Reading timer
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    setElapsed(0);
+    const interval = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => {
+      clearInterval(interval);
+      setElapsed(0);
+    };
+  }, [id]);
 
   const headerBgOpacity = scrollY.interpolate({
     inputRange: [0, 60],
@@ -79,6 +95,20 @@ export default function ViewTopicScreen() {
             tint={colors.isDark ? "dark" : "light"}
             style={[StyleSheet.absoluteFill, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
           />
+        ) : Platform.OS === "web" ? (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: colors.isDark ? "rgba(20,20,30,0.55)" : "rgba(255,255,255,0.55)",
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.border,
+                // @ts-ignore
+                backdropFilter: "blur(24px) saturate(1.6)",
+                WebkitBackdropFilter: "blur(24px) saturate(1.6)",
+              },
+            ]}
+          />
         ) : (
           <Animated.View
             style={[
@@ -106,20 +136,25 @@ export default function ViewTopicScreen() {
             numberOfLines={1}
             style={[
               styles.headerTitle,
-              {
-                color: colors.text,
-                transform: [{ scale: titleScale }, { translateY: titleTranslateY }],
-                flex: 1,
-              },
+              { color: colors.text, transform: [{ scale: titleScale }, { translateY: titleTranslateY }], flex: 1 },
             ]}
           >
             {topic.title}
           </Animated.Text>
 
           <View style={styles.headerActions}>
+            {/* Reading timer badge */}
+            {elapsed > 0 && (
+              <View style={[styles.timerBadge, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}20` }]}>
+                <Feather name="clock" size={10} color={colors.mutedForeground} />
+                <Text style={[styles.timerText, { color: colors.mutedForeground }]}>
+                  {formatElapsed(elapsed)}
+                </Text>
+              </View>
+            )}
             <TouchableOpacity
               onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                 toggleTopicComplete(topic.id);
               }}
               style={styles.iconBtn}
@@ -141,7 +176,7 @@ export default function ViewTopicScreen() {
         </View>
       </View>
 
-      {/* Content */}
+      {/* Scrollable content */}
       <Animated.ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
@@ -155,24 +190,16 @@ export default function ViewTopicScreen() {
         )}
         scrollEventThrottle={16}
       >
-        {/* Large title at top (collapses as you scroll) */}
-        <Animated.View
-          style={{
-            marginBottom: 24,
-          }}
-        >
-          <Text style={[styles.bigTitle, { color: colors.text }]}>
-            {topic.title}
-          </Text>
+        {/* Large title at top */}
+        <View style={{ marginBottom: 24 }}>
+          <Text style={[styles.bigTitle, { color: colors.text }]}>{topic.title}</Text>
           {topic.completed && (
             <View style={[styles.completedBadge, { backgroundColor: `${colors.primary}15` }]}>
               <Feather name="check" size={12} color={colors.primary} />
-              <Text style={[styles.completedText, { color: colors.primary }]}>
-                Completed
-              </Text>
+              <Text style={[styles.completedText, { color: colors.primary }]}>Completed</Text>
             </View>
           )}
-        </Animated.View>
+        </View>
 
         {/* Markdown content */}
         {allContent.trim() ? (
@@ -188,9 +215,7 @@ export default function ViewTopicScreen() {
               style={[styles.editEmptyBtn, { borderColor: colors.primary }]}
             >
               <Feather name="edit-2" size={14} color={colors.primary} />
-              <Text style={[styles.editEmptyLabel, { color: colors.primary }]}>
-                Start writing
-              </Text>
+              <Text style={[styles.editEmptyLabel, { color: colors.primary }]}>Start writing</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -199,9 +224,7 @@ export default function ViewTopicScreen() {
         {topic.children.length > 0 && (
           <View style={styles.childrenSection}>
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
-            <Text style={[styles.childrenHeader, { color: colors.mutedForeground }]}>
-              SUBTOPICS
-            </Text>
+            <Text style={[styles.childrenHeader, { color: colors.mutedForeground }]}>SUBTOPICS</Text>
             {topic.children.map((child) => (
               <TopicRow
                 key={child.id}
@@ -220,121 +243,34 @@ export default function ViewTopicScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    overflow: "hidden",
-  },
-  headerContent: {
+  container: { flex: 1 },
+  header: { position: "absolute", top: 0, left: 0, right: 0, overflow: "hidden" },
+  headerContent: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: 52, gap: 8 },
+  iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  headerTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 6 },
+  timerBadge: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    height: 52,
-    gap: 8,
-  },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontFamily: "Inter_600SemiBold",
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  editBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bigTitle: {
-    fontSize: 30,
-    fontFamily: "Inter_700Bold",
-    lineHeight: 36,
-    marginBottom: 8,
-  },
-  completedBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    alignSelf: "flex-start",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  completedText: {
-    fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
-  },
-  emptyContent: {
-    alignItems: "center",
-    paddingVertical: 40,
-    gap: 12,
-  },
-  emptyContentText: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-    paddingHorizontal: 30,
-  },
-  editEmptyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: 10,
-    borderWidth: 1.5,
-    marginTop: 8,
+    borderWidth: 1,
   },
-  editEmptyLabel: {
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
-  },
-  childrenSection: {
-    marginTop: 20,
-    gap: 4,
-    marginHorizontal: -20,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: 20,
-    marginBottom: 12,
-  },
-  childrenHeader: {
-    fontSize: 11,
-    fontFamily: "Inter_600SemiBold",
-    letterSpacing: 1,
-    paddingHorizontal: 20,
-    marginBottom: 4,
-  },
-  notFound: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-  },
-  notFoundText: {
-    fontSize: 18,
-    fontFamily: "Inter_600SemiBold",
-  },
-  backButton: {
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
+  timerText: { fontSize: 11, fontFamily: "Inter_500Medium" },
+  editBtn: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+  bigTitle: { fontSize: 30, fontFamily: "Inter_700Bold", lineHeight: 36, marginBottom: 8 },
+  completedBadge: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, marginTop: 4 },
+  completedText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  emptyContent: { alignItems: "center", paddingVertical: 40, gap: 12 },
+  emptyContentText: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", paddingHorizontal: 30 },
+  editEmptyBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, marginTop: 8 },
+  editEmptyLabel: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  childrenSection: { marginTop: 20, gap: 4, marginHorizontal: -20 },
+  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 20, marginBottom: 12 },
+  childrenHeader: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 1, paddingHorizontal: 20, marginBottom: 4 },
+  notFound: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
+  notFoundText: { fontSize: 18, fontFamily: "Inter_600SemiBold" },
+  backButton: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 },
 });

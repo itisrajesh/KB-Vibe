@@ -27,8 +27,8 @@ export function GlassView({
   borderWidth = 1,
 }: GlassViewProps) {
   const colors = useColors();
-  const resolvedTint = tint ?? (colors.background === "#F9FAFB" || !colors.background.startsWith("#0") ? "light" : "dark");
-  const isDark = resolvedTint === "dark";
+  const isDark = colors.isDark;
+  const resolvedTint = tint ?? (isDark ? "dark" : "light");
 
   if (Platform.OS === "ios") {
     return (
@@ -52,6 +52,34 @@ export function GlassView({
     );
   }
 
+  // Web: use CSS backdrop-filter for real blur
+  if (Platform.OS === "web") {
+    return (
+      <View
+        style={[
+          {
+            borderRadius: borderRadius ?? 0,
+            overflow: "hidden",
+            backgroundColor: isDark
+              ? "rgba(20,20,30,0.55)"
+              : "rgba(255,255,255,0.55)",
+            borderWidth,
+            borderColor: isDark
+              ? "rgba(255,255,255,0.14)"
+              : "rgba(0,0,0,0.09)",
+            // @ts-ignore — React Native Web supports backdropFilter
+            backdropFilter: `blur(${Math.round(intensity * 0.35)}px) saturate(1.6)`,
+            WebkitBackdropFilter: `blur(${Math.round(intensity * 0.35)}px) saturate(1.6)`,
+          },
+          style,
+        ]}
+      >
+        {children}
+      </View>
+    );
+  }
+
+  // Android: solid fallback
   return (
     <View
       style={[
@@ -93,6 +121,28 @@ export function GlassHeader({
       >
         {children}
       </BlurView>
+    );
+  }
+
+  if (Platform.OS === "web") {
+    return (
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: isDark
+              ? "rgba(20,20,30,0.55)"
+              : "rgba(255,255,255,0.55)",
+            borderBottomColor: colors.border,
+            // @ts-ignore
+            backdropFilter: "blur(24px) saturate(1.6)",
+            WebkitBackdropFilter: "blur(24px) saturate(1.6)",
+          },
+          style,
+        ]}
+      >
+        {children}
+      </View>
     );
   }
 

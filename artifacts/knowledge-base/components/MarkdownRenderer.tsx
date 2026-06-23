@@ -1,10 +1,5 @@
 import React from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
 
 interface MarkdownRendererProps {
@@ -12,173 +7,7 @@ interface MarkdownRendererProps {
   fontSize?: "xs" | "sm" | "base" | "lg" | "xl";
 }
 
-interface Token {
-  type:
-    | "h1"
-    | "h2"
-    | "h3"
-    | "h4"
-    | "p"
-    | "li"
-    | "code_block"
-    | "blockquote"
-    | "hr"
-    | "blank";
-  content: string;
-}
-
-function tokenize(markdown: string): Token[] {
-  const lines = markdown.split("\n");
-  const tokens: Token[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (/^```/.test(line)) {
-      let code = "";
-      i++;
-      while (i < lines.length && !/^```/.test(lines[i])) {
-        code += (code ? "\n" : "") + lines[i];
-        i++;
-      }
-      tokens.push({ type: "code_block", content: code });
-      i++;
-      continue;
-    }
-
-    if (/^#{4}\s/.test(line)) {
-      tokens.push({ type: "h4", content: line.replace(/^#{4}\s+/, "") });
-    } else if (/^#{3}\s/.test(line)) {
-      tokens.push({ type: "h3", content: line.replace(/^#{3}\s+/, "") });
-    } else if (/^#{2}\s/.test(line)) {
-      tokens.push({ type: "h2", content: line.replace(/^#{2}\s+/, "") });
-    } else if (/^#\s/.test(line)) {
-      tokens.push({ type: "h1", content: line.replace(/^#\s+/, "") });
-    } else if (/^[-*+]\s/.test(line)) {
-      tokens.push({ type: "li", content: line.replace(/^[-*+]\s+/, "") });
-    } else if (/^\d+\.\s/.test(line)) {
-      tokens.push({ type: "li", content: line.replace(/^\d+\.\s+/, "") });
-    } else if (/^>\s?/.test(line)) {
-      tokens.push({ type: "blockquote", content: line.replace(/^>\s?/, "") });
-    } else if (/^---/.test(line)) {
-      tokens.push({ type: "hr", content: "" });
-    } else if (line.trim() === "") {
-      tokens.push({ type: "blank", content: "" });
-    } else {
-      tokens.push({ type: "p", content: line });
-    }
-    i++;
-  }
-
-  return tokens;
-}
-
-interface InlineToken {
-  type: "text" | "bold" | "italic" | "code" | "bold_italic";
-  text: string;
-}
-
-function parseInline(text: string): InlineToken[] {
-  const tokens: InlineToken[] = [];
-  let remaining = text;
-
-  while (remaining.length > 0) {
-    const boldItalicMatch = remaining.match(/^\*\*\*(.+?)\*\*\*/);
-    if (boldItalicMatch) {
-      tokens.push({ type: "bold_italic", text: boldItalicMatch[1] });
-      remaining = remaining.slice(boldItalicMatch[0].length);
-      continue;
-    }
-
-    const boldMatch = remaining.match(/^\*\*(.+?)\*\*/);
-    if (boldMatch) {
-      tokens.push({ type: "bold", text: boldMatch[1] });
-      remaining = remaining.slice(boldMatch[0].length);
-      continue;
-    }
-
-    const italicMatch = remaining.match(/^\*(.+?)\*/);
-    if (italicMatch) {
-      tokens.push({ type: "italic", text: italicMatch[1] });
-      remaining = remaining.slice(italicMatch[0].length);
-      continue;
-    }
-
-    const codeMatch = remaining.match(/^`([^`]+)`/);
-    if (codeMatch) {
-      tokens.push({ type: "code", text: codeMatch[1] });
-      remaining = remaining.slice(codeMatch[0].length);
-      continue;
-    }
-
-    const nextSpecial = remaining.search(/\*\*\*|\*\*|\*|`/);
-    if (nextSpecial === -1) {
-      tokens.push({ type: "text", text: remaining });
-      remaining = "";
-    } else if (nextSpecial > 0) {
-      tokens.push({ type: "text", text: remaining.slice(0, nextSpecial) });
-      remaining = remaining.slice(nextSpecial);
-    } else {
-      tokens.push({ type: "text", text: remaining[0] });
-      remaining = remaining.slice(1);
-    }
-  }
-
-  return tokens;
-}
-
-function InlineText({
-  text,
-  baseStyle,
-  codeStyle,
-}: {
-  text: string;
-  baseStyle: object;
-  codeStyle: object;
-}) {
-  const tokens = parseInline(text);
-  return (
-    <Text>
-      {tokens.map((t, i) => {
-        if (t.type === "bold")
-          return (
-            <Text key={i} style={[baseStyle, { fontFamily: "Inter_700Bold" }]}>
-              {t.text}
-            </Text>
-          );
-        if (t.type === "italic")
-          return (
-            <Text key={i} style={[baseStyle, { fontStyle: "italic" }]}>
-              {t.text}
-            </Text>
-          );
-        if (t.type === "bold_italic")
-          return (
-            <Text
-              key={i}
-              style={[baseStyle, { fontFamily: "Inter_700Bold", fontStyle: "italic" }]}
-            >
-              {t.text}
-            </Text>
-          );
-        if (t.type === "code")
-          return (
-            <Text key={i} style={codeStyle}>
-              {t.text}
-            </Text>
-          );
-        return (
-          <Text key={i} style={baseStyle}>
-            {t.text}
-          </Text>
-        );
-      })}
-    </Text>
-  );
-}
-
-const FONT_SCALES = {
+const FONT_SCALES: Record<string, number> = {
   xs: 0.82,
   sm: 0.9,
   base: 1,
@@ -186,236 +15,332 @@ const FONT_SCALES = {
   xl: 1.28,
 };
 
-export function MarkdownRenderer({
-  content,
-  fontSize = "base",
-}: MarkdownRendererProps) {
+// ─── Inline parser ──────────────────────────────────────────────────────────
+
+type InlineSegment =
+  | { kind: "text"; t: string }
+  | { kind: "bold"; t: string }
+  | { kind: "italic"; t: string }
+  | { kind: "bolditalic"; t: string }
+  | { kind: "code"; t: string }
+  | { kind: "strikethrough"; t: string };
+
+function parseInline(raw: string): InlineSegment[] {
+  const out: InlineSegment[] = [];
+  let s = raw;
+  while (s.length > 0) {
+    // bold+italic  ***text***
+    let m = s.match(/^\*\*\*(.+?)\*\*\*/s);
+    if (m) { out.push({ kind: "bolditalic", t: m[1] }); s = s.slice(m[0].length); continue; }
+    // bold  **text** or __text__
+    m = s.match(/^(\*\*|__)(.+?)\1/s);
+    if (m) { out.push({ kind: "bold", t: m[2] }); s = s.slice(m[0].length); continue; }
+    // italic  *text* or _text_
+    m = s.match(/^([*_])(.+?)\1/s);
+    if (m) { out.push({ kind: "italic", t: m[2] }); s = s.slice(m[0].length); continue; }
+    // inline code  `text`
+    m = s.match(/^`([^`]+)`/);
+    if (m) { out.push({ kind: "code", t: m[1] }); s = s.slice(m[0].length); continue; }
+    // strikethrough  ~~text~~
+    m = s.match(/^~~(.+?)~~/s);
+    if (m) { out.push({ kind: "strikethrough", t: m[1] }); s = s.slice(m[0].length); continue; }
+    // consume up to the next potential marker
+    const next = s.search(/\*\*\*|\*\*|__|[*_`]|~~/);
+    if (next === -1) { out.push({ kind: "text", t: s }); break; }
+    if (next > 0)    { out.push({ kind: "text", t: s.slice(0, next) }); s = s.slice(next); }
+    else             { out.push({ kind: "text", t: s[0] }); s = s.slice(1); }
+  }
+  return out;
+}
+
+// ─── Block tokenizer ─────────────────────────────────────────────────────────
+
+type BlockToken =
+  | { type: "h1" | "h2" | "h3" | "h4" | "h5" | "h6"; content: string }
+  | { type: "p"; content: string }
+  | { type: "li"; ordered: boolean; n: number; content: string }
+  | { type: "code_block"; lang: string; content: string }
+  | { type: "blockquote"; content: string }
+  | { type: "hr" }
+  | { type: "blank" };
+
+function tokenize(md: string): BlockToken[] {
+  const lines = md.split("\n");
+  const tokens: BlockToken[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // fenced code block
+    if (/^```/.test(line)) {
+      const lang = line.replace(/^```\s*/, "").trim();
+      const code: string[] = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i])) {
+        code.push(lines[i]);
+        i++;
+      }
+      tokens.push({ type: "code_block", lang, content: code.join("\n") });
+      i++;
+      continue;
+    }
+
+    // headings
+    const hm = line.match(/^(#{1,6})\s+(.*)$/);
+    if (hm) {
+      const level = hm[1].length as 1|2|3|4|5|6;
+      tokens.push({ type: `h${level}` as any, content: hm[2] });
+      i++; continue;
+    }
+
+    // ordered list
+    const olm = line.match(/^(\d+)[.)]\s+(.*)$/);
+    if (olm) {
+      tokens.push({ type: "li", ordered: true, n: parseInt(olm[1]), content: olm[2] });
+      i++; continue;
+    }
+
+    // unordered list
+    const ulm = line.match(/^[-*+]\s+(.*)$/);
+    if (ulm) {
+      tokens.push({ type: "li", ordered: false, n: 0, content: ulm[1] });
+      i++; continue;
+    }
+
+    // blockquote
+    if (/^>\s?/.test(line)) {
+      tokens.push({ type: "blockquote", content: line.replace(/^>\s?/, "") });
+      i++; continue;
+    }
+
+    // hr
+    if (/^(---+|\*\*\*+|___+)\s*$/.test(line)) {
+      tokens.push({ type: "hr" });
+      i++; continue;
+    }
+
+    // blank
+    if (line.trim() === "") {
+      tokens.push({ type: "blank" });
+      i++; continue;
+    }
+
+    tokens.push({ type: "p", content: line });
+    i++;
+  }
+
+  return tokens;
+}
+
+// ─── Inline renderer ─────────────────────────────────────────────────────────
+
+function Inline({
+  text,
+  base,
+  codeStyle,
+}: {
+  text: string;
+  base: object;
+  codeStyle: object;
+}) {
+  const segs = parseInline(text);
+  return (
+    <Text style={base}>
+      {segs.map((seg, i) => {
+        switch (seg.kind) {
+          case "bold":
+            return <Text key={i} style={{ fontFamily: "Inter_700Bold" }}>{seg.t}</Text>;
+          case "italic":
+            return <Text key={i} style={{ fontStyle: "italic", fontFamily: "Inter_400Regular" }}>{seg.t}</Text>;
+          case "bolditalic":
+            return <Text key={i} style={{ fontFamily: "Inter_700Bold", fontStyle: "italic" }}>{seg.t}</Text>;
+          case "code":
+            return <Text key={i} style={codeStyle}>{seg.t}</Text>;
+          case "strikethrough":
+            return <Text key={i} style={{ textDecorationLine: "line-through" }}>{seg.t}</Text>;
+          default:
+            return <Text key={i}>{seg.t}</Text>;
+        }
+      })}
+    </Text>
+  );
+}
+
+// ─── Main component ──────────────────────────────────────────────────────────
+
+export function MarkdownRenderer({ content, fontSize = "base" }: MarkdownRendererProps) {
   const colors = useColors();
-  const scale = FONT_SCALES[fontSize];
+  const scale = FONT_SCALES[fontSize] ?? 1;
 
-  const tokens = tokenize(content);
-
-  const baseText = {
+  const base: object = {
     color: colors.text,
     fontFamily: "Inter_400Regular",
     fontSize: 15 * scale,
-    lineHeight: 24 * scale,
+    lineHeight: 25 * scale,
   };
 
-  const codeText = {
-    color: colors.primary,
+  const mutedBase = { ...base, color: colors.mutedForeground };
+
+  const codeInline: object = {
     fontFamily: "Inter_500Medium",
     fontSize: 13 * scale,
-    backgroundColor: `${colors.primary}15`,
-    paddingHorizontal: 3,
+    color: colors.primary,
+    backgroundColor: `${colors.primary}18`,
     borderRadius: 4,
+    paddingHorizontal: 4,
   };
 
-  const rendered: React.ReactNode[] = [];
-  let listBuffer: string[] = [];
+  const tokens = tokenize(content);
+  const nodes: React.ReactNode[] = [];
+  let listBuf: BlockToken[] = [];
+  let olCounter = 0;
 
   const flushList = (key: string) => {
-    if (listBuffer.length === 0) return;
-    rendered.push(
-      <View key={`list-${key}`} style={{ gap: 4, marginBottom: 8 }}>
-        {listBuffer.map((item, idx) => (
-          <View key={idx} style={styles.listItem}>
-            <View
-              style={[styles.bullet, { backgroundColor: colors.primary }]}
-            />
+    if (!listBuf.length) return;
+    const isOrdered = (listBuf[0] as any).ordered;
+    nodes.push(
+      <View key={`list-${key}`} style={styles.listWrap}>
+        {listBuf.map((item: any, idx) => (
+          <View key={idx} style={styles.listRow}>
+            {isOrdered ? (
+              <Text style={[styles.listNum, { color: colors.primary, fontSize: 13 * scale }]}>
+                {item.n}.
+              </Text>
+            ) : (
+              <View style={[styles.bullet, { backgroundColor: colors.primary, marginTop: 9 * scale }]} />
+            )}
             <View style={{ flex: 1 }}>
-              <InlineText
-                text={item}
-                baseStyle={baseText}
-                codeStyle={codeText}
-              />
+              <Inline text={item.content} base={base} codeStyle={codeInline} />
             </View>
           </View>
         ))}
       </View>
     );
-    listBuffer = [];
+    listBuf = [];
   };
 
-  tokens.forEach((token, i) => {
-    if (token.type !== "li" && listBuffer.length > 0) {
-      flushList(String(i));
-    }
+  tokens.forEach((tok, i) => {
+    if (tok.type !== "li" && listBuf.length) flushList(String(i));
 
-    switch (token.type) {
+    switch (tok.type) {
       case "h1":
-        rendered.push(
-          <Text
-            key={i}
-            style={[
-              styles.h1,
-              {
-                color: colors.text,
-                borderBottomColor: colors.border,
-                fontSize: 26 * scale,
-              },
-            ]}
-          >
-            {token.content}
+        nodes.push(
+          <Text key={i} style={[styles.h1, { color: colors.text, fontSize: 26 * scale, borderBottomColor: colors.border }]}>
+            {tok.content}
           </Text>
         );
         break;
       case "h2":
-        rendered.push(
-          <Text
-            key={i}
-            style={[styles.h2, { color: colors.text, fontSize: 21 * scale }]}
-          >
-            {token.content}
+        nodes.push(
+          <Text key={i} style={[styles.h2, { color: colors.text, fontSize: 21 * scale }]}>
+            {tok.content}
           </Text>
         );
         break;
       case "h3":
-        rendered.push(
-          <Text
-            key={i}
-            style={[styles.h3, { color: colors.text, fontSize: 18 * scale }]}
-          >
-            {token.content}
+        nodes.push(
+          <Text key={i} style={[styles.h3, { color: colors.text, fontSize: 18 * scale }]}>
+            {tok.content}
           </Text>
         );
         break;
       case "h4":
-        rendered.push(
-          <Text
-            key={i}
-            style={[styles.h4, { color: colors.text, fontSize: 15 * scale }]}
-          >
-            {token.content}
+        nodes.push(
+          <Text key={i} style={[styles.h4, { color: colors.text, fontSize: 15 * scale }]}>
+            {tok.content}
+          </Text>
+        );
+        break;
+      case "h5":
+      case "h6":
+        nodes.push(
+          <Text key={i} style={[styles.h4, { color: colors.mutedForeground, fontSize: 14 * scale }]}>
+            {tok.content}
           </Text>
         );
         break;
       case "p":
-        rendered.push(
-          <View key={i} style={{ marginBottom: 8 }}>
-            <InlineText
-              text={token.content}
-              baseStyle={baseText}
-              codeStyle={codeText}
-            />
+        nodes.push(
+          <View key={i} style={styles.para}>
+            <Inline text={tok.content} base={base} codeStyle={codeInline} />
           </View>
         );
         break;
       case "li":
-        listBuffer.push(token.content);
+        listBuf.push(tok);
         break;
       case "code_block":
-        rendered.push(
-          <View
-            key={i}
-            style={[
-              styles.codeBlock,
-              { backgroundColor: colors.secondary, borderColor: colors.border },
-            ]}
-          >
-            <Text
-              style={[
-                styles.codeBlockText,
-                { color: colors.text, fontSize: 13 * scale },
-              ]}
-            >
-              {token.content}
+        nodes.push(
+          <View key={i} style={[styles.codeBlock, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
+            {tok.lang ? (
+              <Text style={[styles.codeLang, { color: colors.mutedForeground }]}>{tok.lang}</Text>
+            ) : null}
+            <Text style={[styles.codeText, { color: colors.text, fontSize: 13 * scale }]}>
+              {tok.content}
             </Text>
           </View>
         );
         break;
       case "blockquote":
-        rendered.push(
-          <View
-            key={i}
-            style={[
-              styles.blockquote,
-              { borderLeftColor: colors.primary },
-            ]}
-          >
-            <InlineText
-              text={token.content}
-              baseStyle={{ ...baseText, color: colors.mutedForeground }}
-              codeStyle={codeText}
-            />
+        nodes.push(
+          <View key={i} style={[styles.blockquote, { borderLeftColor: colors.primary, backgroundColor: `${colors.primary}08` }]}>
+            <Inline text={tok.content} base={mutedBase} codeStyle={codeInline} />
           </View>
         );
         break;
       case "hr":
-        rendered.push(
-          <View
-            key={i}
-            style={[styles.hr, { backgroundColor: colors.border }]}
-          />
-        );
+        nodes.push(<View key={i} style={[styles.hr, { backgroundColor: colors.border }]} />);
         break;
       case "blank":
-        rendered.push(<View key={i} style={{ height: 6 }} />);
+        nodes.push(<View key={i} style={{ height: 8 }} />);
         break;
     }
   });
 
-  if (listBuffer.length > 0) flushList("end");
+  if (listBuf.length) flushList("end");
 
-  return <View style={styles.container}>{rendered}</View>;
+  return <View style={styles.root}>{nodes}</View>;
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 2,
-  },
+  root: { gap: 0 },
+  para: { marginBottom: 10 },
   h1: {
     fontFamily: "Inter_700Bold",
     marginBottom: 10,
-    marginTop: 4,
+    marginTop: 8,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  h2: {
-    fontFamily: "Inter_700Bold",
-    marginBottom: 8,
-    marginTop: 16,
-  },
-  h3: {
-    fontFamily: "Inter_600SemiBold",
-    marginBottom: 6,
-    marginTop: 12,
-  },
-  h4: {
-    fontFamily: "Inter_600SemiBold",
-    marginBottom: 4,
-    marginTop: 8,
-  },
-  listItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    paddingLeft: 4,
-  },
-  bullet: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginTop: 9,
-  },
+  h2: { fontFamily: "Inter_700Bold", marginBottom: 8, marginTop: 20 },
+  h3: { fontFamily: "Inter_600SemiBold", marginBottom: 6, marginTop: 16 },
+  h4: { fontFamily: "Inter_600SemiBold", marginBottom: 4, marginTop: 10 },
+  listWrap: { gap: 6, marginBottom: 10 },
+  listRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  listNum: { fontFamily: "Inter_600SemiBold", minWidth: 20 },
+  bullet: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
   codeBlock: {
     borderRadius: 10,
     padding: 14,
     marginVertical: 8,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  codeBlockText: {
-    fontFamily: "Inter_400Regular",
-    lineHeight: 20,
+  codeLang: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 11,
+    marginBottom: 6,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
   },
+  codeText: { fontFamily: "Inter_400Regular", lineHeight: 20 },
   blockquote: {
     borderLeftWidth: 3,
     paddingLeft: 12,
-    paddingVertical: 4,
+    paddingVertical: 8,
+    paddingRight: 8,
     marginVertical: 6,
+    borderRadius: 4,
   },
-  hr: {
-    height: StyleSheet.hairlineWidth,
-    marginVertical: 12,
-  },
+  hr: { height: StyleSheet.hairlineWidth, marginVertical: 16 },
 });

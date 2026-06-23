@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "07uHestN6DoaPbotuP5DU"
+uri = "file://artifacts/knowledge-base/assets/images/icon.png"
+type = "image"
+title = "knowledge base app icon"

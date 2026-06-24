@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BlobBackground } from "@/components/BlobBackground";
 import { GlassView } from "@/components/GlassView";
 import { HamburgerButton } from "@/components/HamburgerButton";
 import { MoveTopicModal } from "@/components/MoveTopicModal";
@@ -84,7 +85,6 @@ export default function TopicsScreen() {
   const searchRef = useRef<TextInput>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
 
-  // Modals
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [actionTarget, setActionTarget] = useState<string | null>(null);
   const [moveTarget, setMoveTarget] = useState<string | null>(null);
@@ -148,7 +148,10 @@ export default function TopicsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Delete confirm */}
+      {/* Animated blob background */}
+      <BlobBackground />
+
+      {/* Modals */}
       <ConfirmModal
         visible={!!deleteTarget}
         title="Delete Topic"
@@ -159,7 +162,6 @@ export default function TopicsScreen() {
         onCancel={() => setDeleteTarget(null)}
       />
 
-      {/* Long-press action sheet */}
       {actionTopic && (
         <TopicActionSheet
           visible={!!actionTarget}
@@ -192,7 +194,6 @@ export default function TopicsScreen() {
         />
       )}
 
-      {/* Move modal */}
       {moveTarget && (
         <MoveTopicModal
           visible={!!moveTarget}
@@ -202,7 +203,7 @@ export default function TopicsScreen() {
         />
       )}
 
-      {/* Scroll border */}
+      {/* Scroll border indicator */}
       <Animated.View
         style={[styles.headerBorderLine, { backgroundColor: colors.border, opacity: headerOpacity }]}
         pointerEvents="none"
@@ -238,7 +239,6 @@ export default function TopicsScreen() {
             onChangeText={setSearchQuery}
             placeholder="Search topics and content..."
             placeholderTextColor={colors.mutedForeground}
-            onBlur={() => {}}
             style={[styles.searchInput, { color: colors.text }]}
             returnKeyType="search"
           />

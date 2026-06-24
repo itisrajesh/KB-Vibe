@@ -1,5 +1,6 @@
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 
 interface MarkdownRendererProps {
@@ -15,7 +16,7 @@ const FONT_SCALES: Record<string, number> = {
   xl: 1.28,
 };
 
-// ─── Inline parser ──────────────────────────────────────────────────────────
+// ─── Inline parser ────────────────────────────────────────────────────────────
 
 type InlineSegment =
   | { kind: "text"; t: string }
@@ -29,22 +30,16 @@ function parseInline(raw: string): InlineSegment[] {
   const out: InlineSegment[] = [];
   let s = raw;
   while (s.length > 0) {
-    // bold+italic  ***text***
     let m = s.match(/^\*\*\*(.+?)\*\*\*/s);
     if (m) { out.push({ kind: "bolditalic", t: m[1] }); s = s.slice(m[0].length); continue; }
-    // bold  **text** or __text__
     m = s.match(/^(\*\*|__)(.+?)\1/s);
     if (m) { out.push({ kind: "bold", t: m[2] }); s = s.slice(m[0].length); continue; }
-    // italic  *text* or _text_
     m = s.match(/^([*_])(.+?)\1/s);
     if (m) { out.push({ kind: "italic", t: m[2] }); s = s.slice(m[0].length); continue; }
-    // inline code  `text`
     m = s.match(/^`([^`]+)`/);
     if (m) { out.push({ kind: "code", t: m[1] }); s = s.slice(m[0].length); continue; }
-    // strikethrough  ~~text~~
     m = s.match(/^~~(.+?)~~/s);
     if (m) { out.push({ kind: "strikethrough", t: m[1] }); s = s.slice(m[0].length); continue; }
-    // consume up to the next potential marker
     const next = s.search(/\*\*\*|\*\*|__|[*_`]|~~/);
     if (next === -1) { out.push({ kind: "text", t: s }); break; }
     if (next > 0)    { out.push({ kind: "text", t: s.slice(0, next) }); s = s.slice(next); }
@@ -53,7 +48,7 @@ function parseInline(raw: string): InlineSegment[] {
   return out;
 }
 
-// ─── Block tokenizer ─────────────────────────────────────────────────────────
+// ─── Block tokenizer ──────────────────────────────────────────────────────────
 
 type BlockToken =
   | { type: "h1" | "h2" | "h3" | "h4" | "h5" | "h6"; content: string }
@@ -61,6 +56,7 @@ type BlockToken =
   | { type: "li"; ordered: boolean; n: number; content: string }
   | { type: "code_block"; lang: string; content: string }
   | { type: "blockquote"; content: string }
+  | { type: "details"; summary: string; body: string }
   | { type: "hr" }
   | { type: "blank" };
 
@@ -83,6 +79,23 @@ function tokenize(md: string): BlockToken[] {
       }
       tokens.push({ type: "code_block", lang, content: code.join("\n") });
       i++;
+      continue;
+    }
+
+    // <details>/<summary> collapsible block
+    if (/^<details>/i.test(line.trim())) {
+      let summary = "";
+      const body: string[] = [];
+      i++;
+      while (i < lines.length) {
+        const l = lines[i].trim();
+        const sumMatch = l.match(/^<summary>(.*?)<\/summary>/i);
+        if (sumMatch) { summary = sumMatch[1]; i++; continue; }
+        if (/^<\/details>/i.test(l)) { i++; break; }
+        body.push(lines[i]);
+        i++;
+      }
+      tokens.push({ type: "details", summary: summary || "Details", body: body.join("\n") });
       continue;
     }
 
@@ -133,41 +146,87 @@ function tokenize(md: string): BlockToken[] {
   return tokens;
 }
 
-// ─── Inline renderer ─────────────────────────────────────────────────────────
+// ─── Inline renderer ──────────────────────────────────────────────────────────
 
-function Inline({
-  text,
-  base,
-  codeStyle,
-}: {
-  text: string;
-  base: object;
-  codeStyle: object;
-}) {
+function Inline({ text, base, codeStyle }: { text: string; base: object; codeStyle: object }) {
   const segs = parseInline(text);
   return (
     <Text style={base}>
       {segs.map((seg, i) => {
         switch (seg.kind) {
-          case "bold":
-            return <Text key={i} style={{ fontFamily: "Inter_700Bold" }}>{seg.t}</Text>;
-          case "italic":
-            return <Text key={i} style={{ fontStyle: "italic", fontFamily: "Inter_400Regular" }}>{seg.t}</Text>;
-          case "bolditalic":
-            return <Text key={i} style={{ fontFamily: "Inter_700Bold", fontStyle: "italic" }}>{seg.t}</Text>;
-          case "code":
-            return <Text key={i} style={codeStyle}>{seg.t}</Text>;
-          case "strikethrough":
-            return <Text key={i} style={{ textDecorationLine: "line-through" }}>{seg.t}</Text>;
-          default:
-            return <Text key={i}>{seg.t}</Text>;
+          case "bold":        return <Text key={i} style={{ fontFamily: "Inter_700Bold" }}>{seg.t}</Text>;
+          case "italic":      return <Text key={i} style={{ fontStyle: "italic", fontFamily: "Inter_400Regular" }}>{seg.t}</Text>;
+          case "bolditalic":  return <Text key={i} style={{ fontFamily: "Inter_700Bold", fontStyle: "italic" }}>{seg.t}</Text>;
+          case "code":        return <Text key={i} style={codeStyle}>{seg.t}</Text>;
+          case "strikethrough": return <Text key={i} style={{ textDecorationLine: "line-through" }}>{seg.t}</Text>;
+          default:            return <Text key={i}>{seg.t}</Text>;
         }
       })}
     </Text>
   );
 }
 
-// ─── Main component ──────────────────────────────────────────────────────────
+// ─── Details/Summary accordion ───────────────────────────────────────────────
+
+function DetailsBlock({
+  summary,
+  body,
+  scale,
+  colors,
+}: {
+  summary: string;
+  body: string;
+  scale: number;
+  colors: any;
+}) {
+  const [open, setOpen] = useState(false);
+  const base: object = {
+    color: colors.text,
+    fontFamily: "Inter_400Regular",
+    fontSize: 15 * scale,
+    lineHeight: 25 * scale,
+  };
+  const codeInline: object = {
+    fontFamily: "Inter_500Medium",
+    fontSize: 13 * scale,
+    color: colors.primary,
+    backgroundColor: `${colors.primary}18`,
+    borderRadius: 4,
+    paddingHorizontal: 4,
+  };
+
+  return (
+    <View
+      style={[
+        styles.detailsBlock,
+        { borderColor: colors.border, backgroundColor: `${colors.primary}06` },
+      ]}
+    >
+      <TouchableOpacity
+        onPress={() => setOpen((v) => !v)}
+        style={styles.summaryRow}
+        activeOpacity={0.7}
+      >
+        <Feather
+          name={open ? "chevron-down" : "chevron-right"}
+          size={15}
+          color={colors.primary}
+        />
+        <Text style={[styles.summaryText, { color: colors.primary, fontSize: 14 * scale }]}>
+          {summary}
+        </Text>
+      </TouchableOpacity>
+
+      {open && (
+        <View style={[styles.detailsBody, { borderTopColor: colors.border }]}>
+          <MarkdownRenderer content={body} fontSize="base" />
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
 
 export function MarkdownRenderer({ content, fontSize = "base" }: MarkdownRendererProps) {
   const colors = useColors();
@@ -194,7 +253,6 @@ export function MarkdownRenderer({ content, fontSize = "base" }: MarkdownRendere
   const tokens = tokenize(content);
   const nodes: React.ReactNode[] = [];
   let listBuf: BlockToken[] = [];
-  let olCounter = 0;
 
   const flushList = (key: string) => {
     if (!listBuf.length) return;
@@ -289,6 +347,17 @@ export function MarkdownRenderer({ content, fontSize = "base" }: MarkdownRendere
           </View>
         );
         break;
+      case "details":
+        nodes.push(
+          <DetailsBlock
+            key={i}
+            summary={tok.summary}
+            body={tok.body}
+            scale={scale}
+            colors={colors}
+          />
+        );
+        break;
       case "hr":
         nodes.push(<View key={i} style={[styles.hr, { backgroundColor: colors.border }]} />);
         break;
@@ -341,6 +410,29 @@ const styles = StyleSheet.create({
     paddingRight: 8,
     marginVertical: 6,
     borderRadius: 4,
+  },
+  detailsBlock: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    marginVertical: 8,
+    overflow: "hidden",
+  },
+  summaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  summaryText: {
+    fontFamily: "Inter_600SemiBold",
+    flex: 1,
+  },
+  detailsBody: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   hr: { height: StyleSheet.hairlineWidth, marginVertical: 16 },
 });

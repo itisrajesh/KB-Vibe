@@ -15,11 +15,20 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BlobBackground } from "@/components/BlobBackground";
 import { HamburgerButton } from "@/components/HamburgerButton";
 import { useKB } from "@/context/KnowledgeBaseContext";
 import { useColors } from "@/hooks/useColors";
 import { THEME_KEYS, ThemeKey } from "@/constants/colors";
 import colorsConfig from "@/constants/colors";
+
+const FONT_SCALE_MAP: Record<string, number> = {
+  xs: 11,
+  sm: 13,
+  base: 15,
+  lg: 17,
+  xl: 20,
+};
 
 function SectionLabel({ label }: { label: string }) {
   const colors = useColors();
@@ -297,6 +306,7 @@ export default function SettingsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <BlobBackground />
       <ConfirmModal
         visible={showClearConfirm}
         title="Clear All Data"
@@ -418,7 +428,16 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.fontSizePreview, { color: colors.text }]}>
+            <Text
+              style={[
+                styles.fontSizePreview,
+                {
+                  color: colors.text,
+                  fontSize: FONT_SCALE_MAP[fontSize] ?? 15,
+                  lineHeight: (FONT_SCALE_MAP[fontSize] ?? 15) * 1.6,
+                },
+              ]}
+            >
               The quick brown fox jumps over the lazy dog.
             </Text>
           </Card>
